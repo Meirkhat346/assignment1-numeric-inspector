@@ -1,131 +1,116 @@
-# Assignment 1 · Numeric Data Inspector
+# Assignment 1. Numeric Data Inspector
 
-## A. Project overview
+## A. Task
 
-[Source](src/numeric_inspector.asm) · [Register dump](docs/screenshots/registers.jpg) · [Memory dump](docs/screenshots/memory.jpg) · [Results](docs/screenshots/results.jpg)
+[Source code](src/numeric_inspector.asm)
 
-[numeric_inspector.asm](src/numeric_inspector.asm) copies seven integers from .data to .bss via registers, then does the arithmetic in registers. No scanf, no printf. To see the answer to 125 / 8 I had to stop one line short of returning zero.
+Copy 7 numbers, check if any bits got lost, do the maths with 125, 8 and -37. All the answers are in memory. Nothing to type in or print out.
 
-## B. Environment and program structure
+## B. Setup and code
 
-My first attempt assembled fine and crashed two seconds later. I'd left SASM on x86. I'd assumed that writing bits 64 at the top would take care of that. It didn't. After switching to x64 I got a successful run at 20:42:44 (Windows, NASM, Intel syntax).
+Windows, SASM, NASM (Intel syntax), x64. First run crashed. Fixed it in Settings > Build by switching x86 to x64. Just putting `bits 64` in the file wasn't enough.
 
-- .data — input, 39 bytes in all (1 + 2 + 4 + 4 × 8).
-- .bss — scratch space, 13 × resq 1 = 104 bytes.
-- .text — the instructions. The linker sees main thanks to global main. Execution of this function starts at main: and ends with ret.
+- .data = the 7 numbers
+- .bss = 7 copies + 6 answers, 8 bytes each (`resq 1`)
+- .text = code. `global main` lets the linker find `main:` where the runtime calls the function. `ret` returns to the caller.
 
-Take a look at mov [first_copy], rcx. In this run RCX (a register inside the processor) held 125. The square brackets mean write to memory, in this case at 0x407050. I could then reuse RCX and still find 125 there. General purpose registers can hold addresses too. RIP has a specific job, keeping track of which instruction comes next as the CPU fetches, decodes and executes code. A jump or a return changes where it goes next.
-
-## C. Data representation
-
-| Name | NASM | Unit | Bytes | Bits | Hex | Decimal |
-|---|---|---|---:|---:|---|---:|
-| byte_value | db | byte | 1 | 8 | 2A | 42 |
-| word_value | dw | word | 2 | 16 | 1234 | 4660 |
-| dword_value | dd | doubleword | 4 | 32 | 12345678 | 305419896 |
-| qword_value | dq | quadword | 8 | 64 | 1122334455667788 | 1234605616436508552 |
-| first_number | dq | quadword | 8 | 64 | 7D | 125 |
-| second_number | dq | quadword | 8 | 64 | 08 | 8 |
-| signed_number | dq | quadword | 8 | 64 | FFFFFFFFFFFFFFDB | −37 |
-
-db, dw, dd and dq tell NASM how much space to give each value. What about MULTIPLIER? I left it out of the byte count. It's an equ, i.e. another name for 3 at assembly time. Unlike first_number it has no storage to read or overwrite. Multiplying by it would give 375, the wrong answer for this task.
-
-**One byte, three bases**
-
-```text
-decimal       42 = 4 × 10 + 2
-binary  00101010 = 1 × 32 + 1 × 8 + 1 × 2
-hex           2A = 2 × 16 + 10
-                  0010 1010
-                     2    A
-```
-
-Each position is worth a power of the base (10, 2 or 16). Four binary digits fit one hex digit.
-
-**Why does DB mean −37 here?**
-
-```text
-  0010 0101    37
-  1101 1010    invert all eight bits
-  1101 1011    add one (two's complement)
-+ 0000 1000     8
-  ---------
-  1110 0011    E3
-```
-
-Unsigned, DB is 219. Signed, the top bit contributes −128 instead of +128, so 219 − 256 = −37. The same calculation for E3 gives 227 − 256 = −29. In a 64-bit signed copy the extra 56 bits are all ones.
-
-**Little-endian check**
-
-| Address offset from 0x403017 | +0 | +1 | +2 | +3 | +4 | +5 | +6 | +7 |
-|---|---|---|---|---|---|---|---|---|
-| `x/8xb &qword_value` | 88 | 77 | 66 | 55 | 44 | 33 | 22 | 11 |
-
-x86-64 inherited least-significant-byte-first ordering from earlier x86 processors. Keeping that layout preserves compatibility. At the very same address I can read 88 as a byte, 7788 as a word or 1122334455667788 as a quadword (all hex).
-
-## D. Implementation and results
-
-### Stop 1 · Before ADD at 0x401547
-
-| Register | Loaded (hex) | Copy address | Saved (decimal) |
-|---|---|---|---:|
-| R8 | 2A | 407030 | 42 |
-| R9 | 1234 | 407038 | 4660 |
-| R10 | 12345678 | 407040 | 305419896 |
-| R11 | 1122334455667788 | 407048 | 1234605616436508552 |
-| RCX | 7D | 407050 | 125 |
-| RDX | 8 | 407058 | 8 |
-| RAX | FFFFFFFFFFFFFFDB | 407060 | −37 |
-
-`movzx` widens the byte and word with leading zeros. A plain `mov` copies the specified width. The slightly odd line is `mov r10d, [dword_value]`. Writing the 32-bit subregister automatically zeroes the top half of R10. An 8-bit write would leave 56 old bits behind.
-
-![Registers after the seven loads](docs/screenshots/registers.jpg)
-![Copies and individual bytes of qword_value](docs/screenshots/memory.jpg)
-
-### Stop 2 · Before XOR at 0x401592
-
-| Saved at (hex) | Label | Instruction | Expected | Actual |
-|---|---|---|---:|---:|
-| 407068 | sum | ADD 125 + 8 | 133 | 133 |
-| 407070 | difference | SUB 125 − 8 | 117 | 117 |
-| 407078 | product | IMUL 125 × 8 | 1000 | 1000 |
-| 407080 | quotient | DIV 125 ÷ 8 | 15 | 15 |
-| 407088 | remainder | DIV 125 mod 8 | 5 | 5 |
-| 407090 | signed_sum | ADD −37 + 8 | −29 | −29 |
-
-I started at the bottom of this table. RAX already held −37. ADD works on the same bits for signed and unsigned addition. For ADD, SUB and IMUL on the positive inputs I copied 125 back into RAX before each operation.
-
-Here is where the 8 went.
+Example from my file
 
 ```asm
-mov rax, rcx     ; 125
-mov rcx, rdx     ; 8 is now safe in RCX
-xor edx, edx     ; high half of RDX:RAX = 0
-div rcx          ; RAX = 15, RDX = 5
+mov rcx, [first_number]
+mov [first_copy], rcx
 ```
 
-Check by hand: 8 × 15 + 5 = 125, with 0 ≤ 5 < 8. GDB shows two results per line. The 15 next to 1000 belongs to the quotient.
+Same 125 in three places now. Two addresses in memory and one register in the CPU. RCX is a general purpose register, handy for keeping a number or an address. RIP points to the next instruction. The CPU fetches an instruction, decodes it, runs it and moves on unless e.g. a jump sends it somewhere else.
 
-![Division registers, six memory slots and signed_sum in hex](docs/screenshots/results.jpg)
+## C. Numbers
 
-## E. Assemble and run
+    name           type  bytes  bits   value
+    byte_value     db      1      8    0x2A
+    word_value     dw      2     16    0x1234
+    dword_value    dd      4     32    0x12345678
+    qword_value    dq      8     64    0x1122334455667788
+    first_number   dq      8     64    125
+    second_number  dq      8     64    8
+    signed_number  dq      8     64    -37
 
-1. Open `src/numeric_inspector.asm` in SASM. Under Settings → Build choose NASM (Intel syntax) and x64. Look for `-f win64` and `-m64`.
-2. Press F9. Check the build log. No input is needed.
-3. Set breakpoints on the first `add rax, rdx` and the last `xor eax, eax`. Start debugging. SASM inserted a frame setup instruction in the screenshots, so line numbers may differ.
-4. In the GDB field leave the print-expression box unchecked. Run these commands one at a time. Continue between stops.
+db, dw, dd, dq define a byte, word, doubleword and quadword respectively. A variable has an address and I can change its value. `MULTIPLIER equ 3` is a constant. NASM knows it means 3, no bytes reserved for it.
 
-| Stop | GDB command | Readout |
-|---|---|---|
-| 1 | `i r r8 r9 r10 r11 rcx rdx rax` | Registers |
-| 1 | `x/7gd &byte_copy` | Seven 64-bit copies |
-| 1 | `x/8xb &qword_value` | Eight bytes in address order |
-| 2 | `i r rax rdx` | Quotient and remainder |
-| 2 | `x/6gd &sum` | Six results |
-| 2 | `x/gx &signed_sum` | FFFFFFFFFFFFFFE3 |
+**42 in three bases**
+
+    decimal (10)   42         4 tens + 2
+    binary   (2)   00101010   32 + 8 + 2
+    hex     (16)   2A         2 sixteens + 10
+
+Each step to the left multiplies the place value by the base. Quick check for hex, 0010 is 2 and 1010 is A.
+
+**Why all the Fs in RAX?**
+
+    37        00100101
+    flip      11011010
+    add 1     11011011   = DB in hex
+
+That's how to get -37 in two's complement. Read the same byte unsigned and it's 219. Signed, that first bit is worth -128 rather than 128. For 64 bits fill the rest on the left with ones, hence FFFFFFFFFFFFFFDB.
+
+**Byte order**
+
+    R11                  1122334455667788
+    from 0x403017 up     88 77 66 55 44 33 22 11
+
+Low byte first (little endian). x86-64 kept the old x86 order for compatibility. So even a one byte read at the start gets the low 8 bits, 0x88.
+
+## D. My results
+
+**Before the first add**
+
+`movzx` copies the byte and word and puts zeros in the unused bits. `mov` just copies the given size. One useful detail, writing to R10D also clears the top 32 bits of R10.
+
+![Registers](docs/screenshots/registers.jpg)
+
+Compare R8 to R11 with the first two lines below. I got 42, 4660, 305419896 and 1234605616436508552 in both. Then 125, 8 and -37 from RCX, RDX and RAX.
+
+![Copies and byte order](docs/screenshots/memory.jpg)
+
+**Before xor eax, eax**
+
+| What I did | Expected | Got |
+|---|---:|---:|
+| add 125 + 8 | 133 | 133 |
+| sub 125 - 8 | 117 | 117 |
+| imul 125 × 8 | 1000 | 1000 |
+| div 125 / 8 | 15 | 15 |
+| remainder | 5 | 5 |
+| add -37 + 8 | -29 | -29 |
+
+I actually did the last one first since RAX already had -37 in it. For the others I put 125 back in RAX each time.
+
+    mov rax, rcx    ; 125
+    mov rcx, rdx    ; save the 8
+    xor edx, edx    ; now RDX:RAX is 0:125
+    div rcx         ; 15 in RAX, 5 in RDX
+
+Check, 8 × 15 + 5 = 125. Last line in the screenshot is -29 in hex (0xffffffffffffffe3).
+
+![Answers in memory](docs/screenshots/results.jpg)
+
+## E. Run it
+
+Open `src/numeric_inspector.asm` in SASM, select NASM and x64, press F9. For debugging use these two breakpoints. Enter one line at a time in the GDB box with Print off.
+
+First `add rax, rdx`
+
+    i r r8 r9 r10 r11 rcx rdx rax
+    x/7gd &byte_copy
+    x/8xb &qword_value
+
+Continue to `xor eax, eax`
+
+    i r rax rdx
+    x/6gd &sum
+    x/gx &signed_sum
 
 ## F. Reflection
 
-One thing I missed at first in the dump was the 15. Look at the line labelled product. There's 1000 and right beside it there's 15. Why would the product have two values? It doesn't. GDB prints a pair of quadwords on every line and labels just the first one. The 15 is eight bytes further on, at 0x407080.
+I kept looking for a separate line for the quotient. Turns out it's right there next to 1000 on the line called product. GDB shows two numbers per line so the second one is already eight bytes further along in memory.
 
-I'd normally write a / b and a % b separately. In assembly I only needed one div, yet I spent more time on those four lines than on the other sums. Clearing RDX a line too soon would have left me dividing by zero. The order of those two instructions matters even though neither one does the division.
+In C I'd use / and % separately. Here one div gave me both answers. The tricky bit for me was the 8. I needed RDX for the top half of the dividend but that's also where I'd put the 8. Swap the two lines before div and I'd be dividing by zero.
