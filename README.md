@@ -1,27 +1,27 @@
-# Assignment 1. Numeric Data Inspector
+# Numeric Data Inspector
 
-## A. Task
+## A. Assignment 1
 
-[Source code](src/numeric_inspector.asm)
+[src/numeric_inspector.asm](src/numeric_inspector.asm)
 
-Copy 7 numbers, check if any bits got lost, do the maths with 125, 8 and -37. All the answers are in memory. Nothing to type in or print out.
+There’s a 5 next to -29 in the last screenshot below. I didn’t enter a 5 anywhere in the program. It’s what was left over when I divided 125 by 8. The rest of the exercise was to copy the numbers I’d been given, add, subtract and multiply the same pair of numbers and try adding 8 to a negative number as well.
 
-## B. Setup and code
+## B. SASM on Windows
 
-Windows, SASM, NASM (Intel syntax), x64. First run crashed. Fixed it in Settings > Build by switching x86 to x64. Just putting `bits 64` in the file wasn't enough.
+I’m on Windows and used the copy of NASM that came with SASM (Intel syntax). Worth checking which little circle is ticked under Settings > Build. Mine was on x86. I could assemble the whole thing like that, surprisingly enough, but it crashed as soon as I ran it. It ran fine on x64.
 
-- .data = the 7 numbers
-- .bss = 7 copies + 6 answers, 8 bytes each (`resq 1`)
-- .text = code. `global main` lets the linker find `main:` where the runtime calls the function. `ret` returns to the caller.
+    .data    initial numbers
+    .bss     7 copies and 6 results, each resq 1 (8 bytes)
+    .text    instructions from main to ret
 
-Example from my file
+`global main` lets the linker find `main:`. The runtime calls it and `ret` takes us back. A couple of lines from main
 
 ```asm
 mov rcx, [first_number]
 mov [first_copy], rcx
 ```
 
-Same 125 in three places now. Two addresses in memory and one register in the CPU. RCX is a general purpose register, handy for keeping a number or an address. RIP points to the next instruction. The CPU fetches an instruction, decodes it, runs it and moves on unless e.g. a jump sends it somewhere else.
+I can get rid of the 125 in rcx now if I like. There’ll still be a 125 in both places in memory, even after I’ve used rcx for something else. A register like rcx is a space in the processor itself where you can keep an address or a number. RIP’s a bit different as it tells the processor where to fetch the next instruction from. Generally you just go down the file fetching, decoding and executing one instruction after another. You wouldn’t want to do that after a ret though. You want to go back to whoever called you.
 
 ## C. Numbers
 
@@ -34,7 +34,7 @@ Same 125 in three places now. Two addresses in memory and one register in the CP
     second_number  dq      8     64    8
     signed_number  dq      8     64    -37
 
-db, dw, dd, dq define a byte, word, doubleword and quadword respectively. A variable has an address and I can change its value. `MULTIPLIER equ 3` is a constant. NASM knows it means 3, no bytes reserved for it.
+The b, w, d and q in db, dw, dd and dq stand for byte, word, doubleword and quadword. I make that 39 bytes altogether. I haven’t counted MULTIPLIER in there as it’s just another name for 3 (equ). You could go and change what’s stored at first_number for instance, but there’s nowhere to go and look up the 3 in memory.
 
 **42 in three bases**
 
@@ -42,7 +42,7 @@ db, dw, dd, dq define a byte, word, doubleword and quadword respectively. A vari
     binary   (2)   00101010   32 + 8 + 2
     hex     (16)   2A         2 sixteens + 10
 
-Each step to the left multiplies the place value by the base. Quick check for hex, 0010 is 2 and 1010 is A.
+It’s the same idea as units, tens, hundreds etc. except you go up in powers of two for binary and sixteen for hex. Splitting 00101010 down the middle gives you 0010 and 1010, i.e. 2 and A.
 
 **Why all the Fs in RAX?**
 
@@ -50,24 +50,24 @@ Each step to the left multiplies the place value by the base. Quick check for he
     flip      11011010
     add 1     11011011   = DB in hex
 
-That's how to get -37 in two's complement. Read the same byte unsigned and it's 219. Signed, that first bit is worth -128 rather than 128. For 64 bits fill the rest on the left with ones, hence FFFFFFFFFFFFFFDB.
+That’s two’s complement. If you’re wondering how 11011011 can be negative when it adds up to 219, it depends on how you’re reading it. Unsigned, yes it’s 219. Signed, you have to count the 128 as minus 128 and you’re left with -37. Now put another 56 ones on the left to make up the 64 bits and you get all those Fs.
 
 **Byte order**
 
     R11                  1122334455667788
     from 0x403017 up     88 77 66 55 44 33 22 11
 
-Low byte first (little endian). x86-64 kept the old x86 order for compatibility. So even a one byte read at the start gets the low 8 bits, 0x88.
+It’s the 88 that’s at the lowest address. That’s little endian. x86-64 kept it that way for compatibility with the older x86 machines.
 
 ## D. My results
 
 **Before the first add**
 
-`movzx` copies the byte and word and puts zeros in the unused bits. `mov` just copies the given size. One useful detail, writing to R10D also clears the top 32 bits of R10.
+I only wanted the 2A out of the first byte. What about the other seven bytes of r8? With movzx they’re all zero. Same goes for the six spare bytes of r9. A plain mov copies whatever size you ask it to, although writing to r10d happens to clear the top half of r10 as well.
 
 ![Registers](docs/screenshots/registers.jpg)
 
-Compare R8 to R11 with the first two lines below. I got 42, 4660, 305419896 and 1234605616436508552 in both. Then 125, 8 and -37 from RCX, RDX and RAX.
+Compare R8 to R11 with the two lines below. I got 42, 4660, 305419896 and 1234605616436508552 in both. Then 125, 8 and -37 from RCX, RDX and RAX.
 
 ![Copies and byte order](docs/screenshots/memory.jpg)
 
@@ -82,7 +82,7 @@ Compare R8 to R11 with the first two lines below. I got 42, 4660, 305419896 and 
 | remainder | 5 | 5 |
 | add -37 + 8 | -29 | -29 |
 
-I actually did the last one first since RAX already had -37 in it. For the others I put 125 back in RAX each time.
+I did the signed sum first since RAX already had -37 in it. For the others I put 125 back in RAX each time.
 
     mov rax, rcx    ; 125
     mov rcx, rdx    ; save the 8
@@ -111,6 +111,6 @@ Continue to `xor eax, eax`
 
 ## F. Reflection
 
-I kept looking for a separate line for the quotient. Turns out it's right there next to 1000 on the line called product. GDB shows two numbers per line so the second one is already eight bytes further along in memory.
+I kept looking for a line for the quotient. Turns out it’s there next to 1000 on the line called product. I’d been reading straight down the left hand side and completely missed every other answer.
 
-In C I'd use / and % separately. Here one div gave me both answers. The tricky bit for me was the 8. I needed RDX for the top half of the dividend but that's also where I'd put the 8. Swap the two lines before div and I'd be dividing by zero.
+In C I’d have written a / b for division and a % b for the remainder. It hadn’t occurred to me that I’d have both answers sitting there after just one div. It took a bit of working backwards from there to see what to do with the 8, as I needed rdx clear before I could divide and that’s exactly where I’d left the 8.
